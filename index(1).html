@@ -1,0 +1,544 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>BEAVER RUN - All Seasons</title>
+<style>
+*{box-sizing:border-box}
+html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#21152f;font-family:monospace}
+body{display:flex;align-items:center;justify-content:center}
+#game{position:relative;width:100vw;height:min(calc(56.25vw + 92px),100vh);max-width:177.78vh;overflow:hidden;background:#21152f;touch-action:none}
+#c{width:100%;height:calc(100% - 92px);object-fit:contain;object-position:top center;background:#251c48}
+#controls{position:absolute;left:0;right:0;bottom:0;height:92px;display:flex;align-items:center;justify-content:flex-end;padding:0 18px;background:rgba(39,22,57,.97);z-index:5}
+#controls:after{content:"";position:absolute;left:0;right:0;top:0;height:2px;background:rgba(255,255,255,.18)}
+canvas{display:block;width:100%;image-rendering:pixelated}
+#hud{position:absolute;top:10px;left:12px;color:#fff;font-size:clamp(14px,2.2vw,24px);font-weight:bold;text-shadow:2px 2px #5b2a78;pointer-events:none}
+#title{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;flex-direction:column;background:rgba(28,16,48,.22);color:#fff7dc;text-shadow:3px 3px #5b2a78;pointer-events:none}
+#title h1{font-size:clamp(32px,8vw,78px);margin:0;letter-spacing:4px}
+#title p{font-size:clamp(12px,2.5vw,22px);margin-top:10px}
+#jump{position:relative;right:auto;bottom:auto;width:76px;height:76px;border-radius:50%;border:4px solid #fff;background:rgba(117,58,157,.95);color:#fff;font:bold 18px monospace;touch-action:none;box-shadow:0 2px 0 rgba(0,0,0,.35);-webkit-tap-highlight-color:transparent;user-select:none}
+#jump:active{transform:scale(.94);background:rgba(143,72,180,.95)}
+#restart{display:none;position:absolute;left:50%;top:calc((100% - 92px)/2);transform:translate(-50%,-50%);padding:12px 22px;border:3px solid #fff;background:#713a8e;color:#fff7dc;font:bold 18px monospace}
+
+#title.mode-title{background:rgba(20,18,35,.62);gap:8px;padding:12px;text-align:center;pointer-events:none}
+#mode-select{display:flex;gap:12px;justify-content:center;align-items:center;flex-wrap:wrap;margin-top:10px;pointer-events:auto}
+.mode-btn{font: bold clamp(14px,2.8vw,22px) monospace;padding:13px 18px;border:3px solid #fff;border-radius:12px;box-shadow:0 4px 0 rgba(0,0,0,.35);cursor:pointer;touch-action:manipulation;pointer-events:auto;-webkit-tap-highlight-color:transparent}
+.classic-btn{background:#3b8150;color:#fff}
+.halloween-btn{background:#f28a2e;color:#301b45}
+.mode-btn:active{transform:translateY(3px);box-shadow:0 1px 0 rgba(0,0,0,.35)}
+#title .mode-foot{font-size:clamp(10px,1.8vw,15px);margin:4px 0 0;color:#fff4d5}
+
+body.classic-mode,#game.classic-mode{background:#172b31}
+body.classic-mode #controls{background:rgba(17,17,17,.96)}
+body.classic-mode #jump{background:rgba(30,60,80,.9)}
+body.classic-mode #restart{background:#263746}
+.christmas-btn{background:#b82e42;color:white} #restart{z-index:6;top:auto;bottom:8px;left:12px;transform:none} #title{z-index:4;bottom:92px} #title.mode-title{gap:2px} .mode-btn{padding:8px 12px} body.christmas-mode #controls{background:#183e50}
+</style>
+</head>
+<body>
+<div id="game">
+<canvas id="c" width="960" height="540"></canvas>
+<audio id="bgm" preload="none" loop></audio>
+<audio id="normal-track" preload="none" src="normal-track.mp3"></audio>
+<audio id="halloween-track" preload="none" src="halloween-track.mp3"></audio>
+<audio id="christmas-track" preload="none" src="christmas-track.mp3"></audio>
+<div id="hud">SCORE 000000　◆ 0</div>
+<div id="title" class="mode-title"><h1>BEAVER RUN</h1><p id="title-help">エディションを選んでスタート！</p><div id="mode-select"><button id="classic-mode" class="mode-btn classic-btn">🌳 通常版</button><button id="halloween-mode" class="mode-btn halloween-btn">🎃 ハロウィン版</button><button id="christmas-mode" class="mode-btn christmas-btn">🎄 クリスマス版</button></div><p class="mode-foot">操作・スコア・難易度は共通</p></div>
+<div id="controls"><button id="jump" aria-label="Jump">JUMP</button></div>
+<button id="restart">RESTART</button>
+</div>
+<script>
+const c=document.getElementById("c"),ctx=c.getContext("2d");
+const W=c.width,H=c.height;
+const hud=document.getElementById("hud"),title=document.getElementById("title");
+const bgm=document.getElementById("bgm");
+bgm.volume=0.65;
+let bgmStarted=false;
+function startBGM(){ if(!started||dead||!bgm.src||!bgm.paused)return; bgm.play().catch(()=>{}); }
+const jumpBtn=document.getElementById("jump"),restart=document.getElementById("restart");
+let gameMode="halloween", costume="normal";
+const christmasBgmSrc=document.getElementById("christmas-track").src;
+const normalBgmSrc=document.getElementById("normal-track").src;
+const halloweenBgmSrc=document.getElementById("halloween-track").src;
+function chooseMode(mode){
+  if(! ["normal","halloween","christmas"].includes(mode)) return;
+  reset();
+  gameMode=mode; costume=pickCostume(mode);
+  bgm.pause();
+  bgm.src=mode==="normal"?normalBgmSrc:mode==="christmas"?christmasBgmSrc:halloweenBgmSrc;
+  bgm.currentTime=0;
+  bgmStarted=false;
+  document.body.classList.toggle("christmas-mode",mode==="christmas");
+  document.body.classList.toggle("classic-mode",mode==="normal");
+  document.body.classList.toggle("halloween-mode",mode==="halloween");
+  const h1=title.querySelector("h1"), p=title.querySelector("p");
+  h1.textContent="BEAVER RUN";
+  p.textContent=(mode==="normal")?"FOREST RUN!　TAP: JUMP → DOUBLE JUMP":"HALLOWEEN PARTY!　TAP: JUMP → DOUBLE JUMP";
+  begin();
+}
+document.getElementById("classic-mode").addEventListener("click",e=>{e.preventDefault();e.stopPropagation();chooseMode("normal");});
+document.getElementById("halloween-mode").addEventListener("click",e=>{e.preventDefault();e.stopPropagation();chooseMode("halloween");});
+
+
+document.getElementById("christmas-mode").addEventListener("click",()=>chooseMode("christmas"));
+let started=false,dead=false,score=0,coins=0,speed=4.5,frame=0;
+const ground=440;
+const player={x:150,y:380,w:58,h:60,vy:0,onGround:true,grace:0,jumps:0};
+let obstacles=[],pits=[],enemies=[],items=[],particles=[];
+
+function reset(){
+ started=false;dead=false;score=0;coins=0;speed=5;frame=0;
+ bgm.pause(); player.y=380;player.vy=0;player.onGround=true;player.grace=0;player.jumps=0;
+ title.querySelector("h1").textContent="BEAVER RUN";title.querySelector("p").textContent="エディションを選んでスタート！";hud.textContent="SCORE 000000　◆ 0";
+ obstacles=[];pits=[];enemies=[];items=[];particles=[];
+ title.style.display="flex";restart.style.display="none";
+}
+function begin(){
+ if(dead)return;
+ started=true;title.style.display="none";
+ startBGM();
+}
+function doJump(){
+ startBGM();
+ if(dead){reset();return}
+ if(!started)return;
+
+ // 2段ジャンプ対応
+ if(player.onGround || player.grace>0){
+   player.vy=-17;
+   player.onGround=false;
+   player.grace=0;
+   player.jumps=1;
+   burst(player.x+30,player.y+55,4);
+ }else if(player.jumps===1){
+   player.vy=-15.5;
+   player.jumps=2;
+   burst(player.x+30,player.y+55,7);
+ }
+}
+jumpBtn.addEventListener("pointerdown",e=>{e.preventDefault();doJump()});
+c.addEventListener("pointerdown",e=>{if(e.pointerType==="mouse")doJump(); else startBGM();});
+restart.addEventListener("pointerdown",e=>{e.preventDefault();chooseMode(gameMode)});
+document.addEventListener("keydown",e=>{if(e.code==="Space"||e.code==="ArrowUp"){e.preventDefault();if(!e.repeat)doJump()}});
+
+function spawn(){
+ const difficulty=Math.min(1,frame/2700);
+ const lastO=obstacles.length?obstacles[obstacles.length-1]:null;
+ const lastP=pits.length?pits[pits.length-1]:null;
+ const lastE=enemies.length?enemies[enemies.length-1]:null;
+ const lastX=Math.max(lastO?lastO.x:-9999,lastP?lastP.x:-9999,lastE?lastE.x:-9999);
+ if(lastX < W-360 && Math.random()<0.045){
+   const doubleChance=frame>900 ? 0.16+difficulty*0.26 : 0;
+   const pitChance=0.16+difficulty*0.10;
+   if(Math.random()<pitChance){
+     const wide=Math.random()<Math.min(.35,difficulty*.35);
+     const width=wide?145+Math.random()*45:75+Math.random()*35;
+     pits.push({x:W+30,w:width,wide});
+   }else{
+     const isDouble=Math.random()<doubleChance;
+     if(isDouble){
+       // ここは「2段ジャンプ必須」クラス。1回目だけでは届かない高さ。
+       const h=195+Math.random()*22;
+       obstacles.push({x:W+30,y:ground-h,w:46+Math.random()*12,h,kind:"tower",doubleJump:true});
+     }else{
+       const h=28+Math.random()*27;
+       obstacles.push({x:W+30,y:ground-h,w:35+Math.random()*28,h,kind:Math.random()<.5?"stump":"rock",doubleJump:false});
+     }
+   }
+ }
+ // お邪魔キャラ。序盤は少なめ、後半ほど出やすくなる。
+ const enemyChance=frame>600 ? 0.010+difficulty*0.014 : 0;
+ if(lastX < W-300 && Math.random()<enemyChance){
+   enemies.push({
+     x:W+40,y:ground-42,w:48,h:42,
+     vy:0,jumpTimer:55+Math.random()*65,
+     phase:Math.random()*Math.PI*2,
+     vx:(Math.random()<.5?-1:1)*(0.55+Math.random()*0.65),
+     wander:0,wanderLimit:18+Math.random()*22
+   });
+ }
+ if(Math.random()<.022)items.push({x:W+20,y:260+Math.random()*120,r:10,spin:0});
+}
+function burst(x,y,n){
+ for(let i=0;i<n;i++)particles.push({x,y,vx:(Math.random()-.5)*4,vy:-Math.random()*4-1,life:20+Math.random()*15});
+}
+function hit(a,b){return a.x<b.x+b.w&&a.x+a.w>b.x&&a.y<b.y+b.h&&a.y+a.h>b.y}
+
+function update(){
+ if(!started||dead)return;
+ frame++;speed=Math.min(8,4.5+frame/2400);
+ score++;
+ spawn();
+
+ player.vy+=.58;player.y+=player.vy;
+ if(player.y+player.h>=ground){
+   player.y=ground-player.h;
+   player.vy=0;
+   player.onGround=true;
+   player.grace=5;
+   player.jumps=0;
+ }else{
+   if(player.onGround) player.grace=5;
+   else player.grace=Math.max(0,player.grace-1);
+   player.onGround=false;
+ }
+
+ for(const o of obstacles)o.x-=speed;
+ for(const pit of pits)pit.x-=speed;
+ for(const e of enemies){
+   // スクロールに合わせて進みつつ、少し左右にうろうろする
+   e.x-=speed;
+   e.wander+=e.vx;
+   if(Math.abs(e.wander)>e.wanderLimit){
+     e.vx*=-1;
+     e.wander=Math.max(-e.wanderLimit,Math.min(e.wanderLimit,e.wander));
+   }
+   e.x+=e.vx;
+
+   // ときどき小ジャンプ。大ジャンプではないので、ビバ蔵は上から飛び越せる。
+   e.jumpTimer--;
+   e.vy+=.48;
+   e.y+=e.vy;
+   const floorY=ground-e.h;
+   if(e.y>=floorY){
+     e.y=floorY;
+     e.vy=0;
+     if(e.jumpTimer<=0){
+       e.vy=-(7.2+Math.random()*1.4);
+       e.jumpTimer=55+Math.random()*75;
+     }
+   }
+ }
+ for(const it of items){it.x-=speed;it.spin+=.15}
+ obstacles=obstacles.filter(o=>o.x+o.w>-80);
+ pits=pits.filter(p=>p.x+p.w>-80);
+ items=items.filter(it=>it.x>-30);
+ enemies=enemies.filter(e=>e.x+e.w>-80);
+
+ const pbox={x:player.x+11,y:player.y+9,w:player.w-22,h:player.h-12};
+ if(player.y+player.h>=ground-3){
+   const feetLeft=player.x+15,feetRight=player.x+player.w-12;
+   for(const pit of pits){
+     if(feetRight>pit.x && feetLeft<pit.x+pit.w){
+       dead=true;restart.style.display="block";title.style.display="flex";
+       title.querySelector("h1").textContent="FALL!";
+       title.querySelector("p").textContent="SCORE "+String(score).padStart(6,"0");
+       burst(player.x+30,ground-5,12);break;
+     }
+   }
+ }
+
+ for(const o of obstacles){
+   if(hit(pbox,o)){dead=true;restart.style.display="block";title.style.display="flex";title.querySelector("h1").textContent="GAME OVER";title.querySelector("p").textContent="SCORE "+String(score).padStart(6,"0");burst(player.x+30,player.y+30,16)}
+ }
+ for(const e of enemies){
+   const ebox={x:e.x+5,y:e.y+5,w:e.w-10,h:e.h-5};
+   if(hit(pbox,ebox)){dead=true;restart.style.display="block";title.style.display="flex";title.querySelector("h1").textContent="OUCH!";title.querySelector("p").textContent="SCORE "+String(score).padStart(6,"0");burst(player.x+30,player.y+30,18)}
+ }
+ for(let i=items.length-1;i>=0;i--){
+   const it=items[i],box={x:it.x-it.r,y:it.y-it.r,w:it.r*2,h:it.r*2};
+   if(hit(pbox,box)){coins++;score+=100;burst(it.x,it.y,8);items.splice(i,1)}
+ }
+ for(const p of particles){p.x+=p.vx;p.y+=p.vy;p.vy+=.2;p.life--}
+ particles=particles.filter(p=>p.life>0);
+ if(dead)bgm.pause();
+ hud.textContent=`SCORE ${String(score).padStart(6,"0")}　◆ ${coins}　${costumeNames[costume]}`;
+}
+
+function drawNormal(){
+ ctx.clearRect(0,0,W,H);
+ // sky
+ const g=ctx.createLinearGradient(0,0,0,H);g.addColorStop(0,"#67bde5");g.addColorStop(1,"#d5f1d8");ctx.fillStyle=g;ctx.fillRect(0,0,W,H);
+ // distant hills
+ ctx.fillStyle="#76a86d";for(let x=-100;x<W+200;x+=180){ctx.beginPath();ctx.arc(x,410,140,Math.PI,0);ctx.fill()}
+ // trees
+ for(let x=-((frame*speed*.25)%180);x<W;x+=180){
+   ctx.fillStyle="#6b4730";ctx.fillRect(x+78,300,18,140);
+   ctx.fillStyle="#2e7147";ctx.beginPath();ctx.arc(x+87,280,55,0,Math.PI*2);ctx.fill();
+   ctx.beginPath();ctx.arc(x+50,310,38,0,Math.PI*2);ctx.fill();
+   ctx.beginPath();ctx.arc(x+125,315,42,0,Math.PI*2);ctx.fill();
+ }
+ // ground
+ ctx.fillStyle="#8b5a35";ctx.fillRect(0,ground,W,H-ground);
+ for(const pit of pits){
+   ctx.fillStyle="#151d21";ctx.fillRect(pit.x,ground,pit.w,H-ground);
+   ctx.fillStyle="#34434a";ctx.fillRect(pit.x+8,ground+18,Math.max(4,pit.w-16),7);
+   ctx.fillStyle="#0b1013";ctx.fillRect(pit.x+16,ground+43,Math.max(4,pit.w-32),6);
+   ctx.fillStyle="#5b3a29";ctx.fillRect(pit.x-5,ground-4,5,14);ctx.fillRect(pit.x+pit.w,ground-4,5,14);
+ }
+ ctx.fillStyle="#4e9b48";ctx.fillRect(0,ground,W,10);
+ for(let x=-((frame*speed)%48);x<W;x+=48){ctx.fillStyle="#6f452d";ctx.fillRect(x,ground+22,30,5)}
+ // items
+ for(const it of items){
+   ctx.save();ctx.translate(it.x,it.y);ctx.rotate(it.spin);
+   ctx.fillStyle="#ffe36b";ctx.fillRect(-9,-9,18,18);ctx.fillStyle="#fff4a8";ctx.fillRect(-4,-4,8,8);ctx.restore();
+ }
+ // obstacles
+ for(const o of obstacles){
+   if(o.kind==="stump"){
+     ctx.fillStyle="#70452d";ctx.fillRect(o.x,o.y,o.w,o.h);
+     ctx.fillStyle="#a87348";ctx.fillRect(o.x+5,o.y+4,o.w-10,7);
+   }else if(o.kind==="high"){
+     // 2段ジャンプ用の高い倒木。赤い上面で「特別な障害物」と分かる。
+     ctx.fillStyle="#68422d";ctx.fillRect(o.x,o.y,o.w,o.h);
+     ctx.fillStyle="#b66a43";ctx.fillRect(o.x,o.y,o.w,9);
+     ctx.fillStyle="#d69a68";ctx.fillRect(o.x+7,o.y+17,7,7);
+     ctx.fillRect(o.x+o.w-14,o.y+31,7,7);
+   }else if(o.kind==="tower"){
+     // 2段ジャンプ専用の巨大倒木
+     ctx.fillStyle="#533726";ctx.fillRect(o.x,o.y,o.w,o.h);
+     ctx.fillStyle="#c97843";ctx.fillRect(o.x,o.y,o.w,10);
+     ctx.fillStyle="#7f4a2e";ctx.fillRect(o.x+8,o.y+28,8,o.h-36);ctx.fillRect(o.x+o.w-16,o.y+48,8,o.h-56);
+     ctx.fillStyle="#e7ad65";ctx.fillRect(o.x+10,o.y+12,12,5);ctx.fillRect(o.x+o.w-22,o.y+12,12,5);
+   }else{
+     ctx.fillStyle="#59666b";ctx.beginPath();ctx.ellipse(o.x+o.w/2,o.y+o.h/2,o.w/2,o.h/2,0,0,Math.PI*2);ctx.fill();
+     ctx.fillStyle="#7d898d";ctx.fillRect(o.x+7,o.y+8,8,6);
+   }
+ }
+ // お邪魔キャラ
+ for(const e of enemies){
+   ctx.save();ctx.translate(e.x,e.y);
+   // ぷにっとした森のモンスター
+   ctx.fillStyle="#5d4b78";ctx.beginPath();ctx.arc(24,25,22,Math.PI,0);ctx.lineTo(46,42);ctx.lineTo(2,42);ctx.closePath();ctx.fill();
+   ctx.fillStyle="#8d73a9";ctx.fillRect(5,27,38,15);
+   // とげ
+   ctx.fillStyle="#403454";ctx.beginPath();ctx.moveTo(10,12);ctx.lineTo(15,2);ctx.lineTo(20,13);ctx.moveTo(29,13);ctx.lineTo(35,1);ctx.lineTo(39,14);ctx.fill();
+   // 目
+   ctx.fillStyle="#f7f0bd";ctx.fillRect(12,21,7,8);ctx.fillRect(29,21,7,8);
+   ctx.fillStyle="#17131c";ctx.fillRect(15,23,3,5);ctx.fillRect(32,23,3,5);
+   // 足
+   ctx.fillStyle="#403454";ctx.fillRect(7,39,9,5);ctx.fillRect(32,39,9,5);
+   // ぴょこぴょこ感が分かる小さな動き線
+   if(e.vy<-.5){
+     ctx.strokeStyle="#6f5c8d";ctx.lineWidth=3;
+     ctx.beginPath();ctx.moveTo(5,45);ctx.lineTo(0,49);ctx.moveTo(43,45);ctx.lineTo(48,49);ctx.stroke();
+   }
+   ctx.restore();
+ }
+ // beaver
+ drawBeaverNormal(player.x,player.y);
+ // particles
+ ctx.fillStyle="#fff2a8";for(const p of particles)ctx.fillRect(p.x,p.y,5,5);
+}
+
+function drawBeaverNormal(x,y){
+ ctx.save();ctx.translate(x,y);
+ // tail
+ ctx.fillStyle="#70452e";ctx.beginPath();ctx.ellipse(5,38,18,10,-.3,0,Math.PI*2);ctx.fill();
+ // body
+ ctx.fillStyle="#8a5938";ctx.fillRect(15,18,38,34);
+ ctx.beginPath();ctx.arc(34,22,23,0,Math.PI*2);ctx.fill();
+ // ears
+ ctx.fillStyle="#70452e";ctx.beginPath();ctx.arc(18,5,8,0,Math.PI*2);ctx.arc(50,5,8,0,Math.PI*2);ctx.fill();
+ // face
+ ctx.fillStyle="#d8a477";ctx.beginPath();ctx.ellipse(35,27,17,13,0,0,Math.PI*2);ctx.fill();
+ // eyes
+ ctx.fillStyle="#111";ctx.fillRect(27,19,4,5);ctx.fillRect(42,19,4,5);
+ // nose + teeth
+ ctx.fillRect(34,27,7,5);ctx.fillStyle="#fff";ctx.fillRect(33,34,10,7);
+ // legs
+ ctx.fillStyle="#70452e";ctx.fillRect(19,47,9,13);ctx.fillRect(43,47,9,13);
+ ctx.restore();
+}
+
+function drawHalloween(){
+  ctx.clearRect(0,0,W,H);
+  // Halloween night sky: deep purple gradient and warm moonlight
+  const g=ctx.createLinearGradient(0,0,0,H);g.addColorStop(0,"#211744");g.addColorStop(.58,"#49316f");g.addColorStop(1,"#f5a35b");ctx.fillStyle=g;ctx.fillRect(0,0,W,H);
+  // Tiny stars and candy-colored sparkles (decoration only)
+  for(let i=0;i<42;i++){
+    const sx=(i*137+23)%W, sy=(i*71+31)%300;
+    ctx.fillStyle=(i%3===0)?"#ffdc7b":"#fff4d5";
+    const tw=(i%4===0 && Math.floor(frame/18)%2===0)?4:2;
+    ctx.fillRect(sx,sy,tw,tw);
+    if(i%7===0){ctx.fillRect(sx-3,sy+1,8,2);ctx.fillRect(sx,sy-2,2,8)}
+  }
+  // Big friendly moon
+  ctx.fillStyle="#ffe8a0";ctx.beginPath();ctx.arc(790,112,57,0,Math.PI*2);ctx.fill();
+  ctx.fillStyle="#f7d77f";ctx.beginPath();ctx.arc(770,95,9,0,Math.PI*2);ctx.arc(812,128,7,0,Math.PI*2);ctx.arc(798,82,5,0,Math.PI*2);ctx.fill();
+  // Simple fluttering bats, decorative only
+  for(let i=0;i<4;i++){
+    const bx=((i*257-frame*(.35+i*.04))%(W+100)+W+100)%(W+100)-40;
+    const by=80+i*43+Math.sin(frame*.035+i)*9;
+    ctx.fillStyle="#21152f";ctx.beginPath();ctx.moveTo(bx-14,by);ctx.lineTo(bx-7,by-5);ctx.lineTo(bx,by+1);ctx.lineTo(bx+7,by-5);ctx.lineTo(bx+14,by);ctx.lineTo(bx+7,by+6);ctx.lineTo(bx,by+3);ctx.lineTo(bx-7,by+6);ctx.closePath();ctx.fill();
+  }
+  // Distant purple hills
+  ctx.fillStyle="#65508b";for(let x=-100;x<W+200;x+=180){ctx.beginPath();ctx.arc(x,410,140,Math.PI,0);ctx.fill()}
+  // Candy-colored spooky trees
+  for(let x=-((frame*speed*.25)%180);x<W;x+=180){
+    ctx.fillStyle="#56345b";ctx.fillRect(x+78,300,18,140);
+    ctx.fillStyle="#422c68";ctx.beginPath();ctx.arc(x+87,280,55,0,Math.PI*2);ctx.fill();
+    ctx.beginPath();ctx.arc(x+50,310,38,0,Math.PI*2);ctx.fill();ctx.beginPath();ctx.arc(x+125,315,42,0,Math.PI*2);ctx.fill();
+    // little orange pumpkin in front of each tree
+    ctx.fillStyle="#ff982f";ctx.beginPath();ctx.ellipse(x+105,397,14,11,0,0,Math.PI*2);ctx.fill();
+    ctx.fillStyle="#e87824";ctx.beginPath();ctx.ellipse(x+105,397,5,10,0,0,Math.PI*2);ctx.fill();
+    ctx.fillStyle="#557447";ctx.fillRect(x+103,383,4,5);
+    ctx.fillStyle="#fff0a8";ctx.fillRect(x+99,395,3,4);ctx.fillRect(x+108,395,3,4);ctx.fillRect(x+102,402,6,2);
+  }
+  // Ground and candy-corn edging
+  ctx.fillStyle="#493052";ctx.fillRect(0,ground,W,H-ground);
+  for(const pit of pits){
+    // Halloween pit: high-contrast glowing candy rim; decoration only, geometry unchanged.
+    // Fill the gap first so the bright rim is clearly separated from the ground.
+    ctx.fillStyle="#10091f";ctx.fillRect(pit.x,ground,pit.w,H-ground);
+    ctx.fillStyle="#241333";ctx.fillRect(pit.x+5,ground+9,Math.max(4,pit.w-10),Math.max(4,H-ground-9));
+    ctx.fillStyle="#392044";ctx.fillRect(pit.x+10,ground+25,Math.max(4,pit.w-20),8);
+    // Thick luminous edge along both sides of the gap, extending downward to signal depth.
+    ctx.fillStyle="#ff572e";
+    ctx.fillRect(pit.x-4,ground-3,9,24);
+    ctx.fillRect(pit.x+pit.w-5,ground-3,9,24);
+    ctx.fillRect(pit.x,ground+13,5,Math.min(42,H-ground-13));
+    ctx.fillRect(pit.x+pit.w-5,ground+13,5,Math.min(42,H-ground-13));
+    // Golden outer highlight and pale inner highlight create strong contrast at a glance.
+    ctx.fillStyle="#ffd34f";
+    ctx.fillRect(pit.x-3,ground-5,7,7);
+    ctx.fillRect(pit.x+pit.w-4,ground-5,7,7);
+    ctx.fillRect(pit.x-3,ground+2,4,13);
+    ctx.fillRect(pit.x+pit.w-1,ground+2,4,13);
+    ctx.fillStyle="#fff5bd";
+    ctx.fillRect(pit.x-2,ground-4,3,4);
+    ctx.fillRect(pit.x+pit.w-1,ground-4,3,4);
+    // Small bright warning blocks at both lips, still purely visual.
+    ctx.fillStyle="#ff9d39";
+    for(let k=0;k<3;k++){
+      ctx.fillRect(pit.x+4+k*7,ground-2,4,4);
+      ctx.fillRect(pit.x+pit.w-8-k*7,ground-2,4,4);
+    }
+  }
+  ctx.fillStyle="#f58a32";ctx.fillRect(0,ground,W,10);
+  for(let x=-((frame*speed)%48);x<W;x+=48){
+    ctx.fillStyle="#f9d96b";ctx.fillRect(x,ground+22,17,5);
+    ctx.fillStyle="#fff0b5";ctx.fillRect(x+17,ground+22,13,5);
+  }
+  // Collectibles keep their original position/radius and collision box; now they look like wrapped candy
+  for(const it of items){
+    ctx.save();ctx.translate(it.x,it.y);ctx.rotate(it.spin);
+    ctx.fillStyle="#ff7fa8";ctx.beginPath();ctx.moveTo(-13,0);ctx.lineTo(-20,-7);ctx.lineTo(-19,7);ctx.closePath();ctx.fill();
+    ctx.beginPath();ctx.moveTo(13,0);ctx.lineTo(20,-7);ctx.lineTo(19,7);ctx.closePath();ctx.fill();
+    ctx.fillStyle="#ffcf55";ctx.fillRect(-10,-10,20,20);ctx.fillStyle="#fff4c2";ctx.fillRect(-5,-7,5,14);ctx.fillStyle="#f28a35";ctx.fillRect(2,-7,4,14);
+    ctx.restore();
+  }
+  // Obstacles retain their exact geometry and hitboxes, but look like pumpkins / spooky stumps
+  for(const o of obstacles){
+    if(o.kind==="stump"){
+      ctx.fillStyle="#ff8b2b";ctx.beginPath();ctx.ellipse(o.x+o.w/2,o.y+o.h/2,o.w/2,o.h/2,0,0,Math.PI*2);ctx.fill();
+      ctx.fillStyle="#e96b22";for(let k=1;k<4;k++)ctx.fillRect(o.x+o.w*k/4,o.y+3,3,Math.max(4,o.h-6));
+      ctx.fillStyle="#557447";ctx.fillRect(o.x+o.w/2-3,o.y-5,7,7);
+      ctx.fillStyle="#42203a";ctx.fillRect(o.x+o.w*.28,o.y+o.h*.35,4,5);ctx.fillRect(o.x+o.w*.62,o.y+o.h*.35,4,5);
+    }else if(o.kind==="high"){
+      ctx.fillStyle="#63446c";ctx.fillRect(o.x,o.y,o.w,o.h);ctx.fillStyle="#d889ff";ctx.fillRect(o.x,o.y,o.w,9);
+      ctx.fillStyle="#ffdf87";ctx.fillRect(o.x+7,o.y+17,7,7);ctx.fillRect(o.x+o.w-14,o.y+31,7,7);
+    }else if(o.kind==="tower"){
+      ctx.fillStyle="#65416e";ctx.fillRect(o.x,o.y,o.w,o.h);ctx.fillStyle="#ff982f";ctx.fillRect(o.x,o.y,o.w,10);
+      ctx.fillStyle="#8b5b91";ctx.fillRect(o.x+8,o.y+28,8,o.h-36);ctx.fillRect(o.x+o.w-16,o.y+48,8,o.h-56);
+      ctx.fillStyle="#ffe7a0";ctx.fillRect(o.x+10,o.y+12,12,5);ctx.fillRect(o.x+o.w-22,o.y+12,12,5);
+    }else{
+      // Friendly bright-grey RIP tombstone replaces the rock visually only.
+      // Preserve the original obstacle x/y/w/h and collision box exactly.
+      const tx=o.x, ty=o.y, tw=o.w, th=o.h;
+      ctx.save();
+      // warm glow/outline
+      ctx.fillStyle="#ffb84d";
+      ctx.beginPath();ctx.moveTo(tx+2,ty+th);ctx.lineTo(tx+2,ty+th*.28);ctx.quadraticCurveTo(tx+2,ty+2,tx+tw/2,ty+2);ctx.quadraticCurveTo(tx+tw-2,ty+2,tx+tw-2,ty+th*.28);ctx.lineTo(tx+tw-2,ty+th);ctx.closePath();ctx.fill();
+      // light stone face
+      ctx.fillStyle="#d8d6e2";
+      ctx.beginPath();ctx.moveTo(tx+5,ty+th);ctx.lineTo(tx+5,ty+th*.30);ctx.quadraticCurveTo(tx+5,ty+6,tx+tw/2,ty+6);ctx.quadraticCurveTo(tx+tw-5,ty+6,tx+tw-5,ty+th*.30);ctx.lineTo(tx+tw-5,ty+th);ctx.closePath();ctx.fill();
+      // cool grey inset and bright top highlight
+      ctx.strokeStyle="#6b6385";ctx.lineWidth=2;ctx.stroke();
+      ctx.fillStyle="#f8f5ff";ctx.fillRect(tx+8,ty+7,Math.max(5,tw-16),3);
+      ctx.fillStyle="#aaa7c5";ctx.fillRect(tx+8,ty+th*.48,Math.max(4,tw-16),3);
+      // RIP inscription remains legible even on small tombstones
+      ctx.fillStyle="#39324f";ctx.font='bold '+Math.max(8,Math.min(13,tw*.25))+'px monospace';ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillText('RIP',tx+tw/2,ty+th*.57);
+      // little grass at the base
+      ctx.fillStyle="#9acb68";ctx.fillRect(tx+3,ty+th-3,4,3);ctx.fillRect(tx+tw-7,ty+th-3,4,3);
+      ctx.restore();
+    }
+  }
+  // Friendly ghost enemies; same x/y/w/h and unchanged collision logic
+  for(const e of enemies){
+    ctx.save();ctx.translate(e.x,e.y);
+    const bob=Math.sin(frame*.12+e.phase)*2;
+    ctx.translate(0,bob);
+    ctx.fillStyle="#fff8ed";ctx.beginPath();ctx.moveTo(3,40);ctx.lineTo(3,19);ctx.quadraticCurveTo(4,1,24,1);ctx.quadraticCurveTo(44,1,45,19);ctx.lineTo(45,40);ctx.lineTo(36,35);ctx.lineTo(28,41);ctx.lineTo(20,35);ctx.lineTo(11,41);ctx.closePath();ctx.fill();
+    ctx.fillStyle="#d9c5ff";ctx.fillRect(7,29,5,8);ctx.fillRect(35,29,5,8);
+    ctx.fillStyle="#4b315d";ctx.fillRect(13,17,6,8);ctx.fillRect(29,17,6,8);
+    ctx.fillStyle="#ff9aab";ctx.fillRect(8,25,5,3);ctx.fillRect(35,25,5,3);
+    ctx.fillStyle="#684a87";ctx.fillRect(20,29,9,3);
+    if(e.vy<-.5){ctx.strokeStyle="#ffe7a0";ctx.lineWidth=3;ctx.beginPath();ctx.moveTo(3,44);ctx.lineTo(-2,48);ctx.moveTo(45,44);ctx.lineTo(50,48);ctx.stroke()}
+    ctx.restore();
+  }
+  // Beaver with a tiny witch hat; sprite footprint and hitbox are unchanged
+  if(costume==="normal")drawBeaverHalloween(player.x,player.y);else drawBeaverNormal(player.x,player.y);
+  // candy-colored particles
+  for(let i=0;i<particles.length;i++){
+    const p=particles[i];ctx.fillStyle=(i%3===0)?"#ff8bb0":(i%3===1)?"#ffe16b":"#d5a4ff";ctx.fillRect(p.x,p.y,5,5);
+  }
+}
+
+function drawBeaverHalloween(x,y){
+  ctx.save();ctx.translate(x,y);
+  // little purple cape (decorative)
+  ctx.fillStyle="#8754b2";ctx.beginPath();ctx.moveTo(18,20);ctx.lineTo(6,48);ctx.lineTo(27,43);ctx.lineTo(34,25);ctx.closePath();ctx.fill();
+  // tail
+  ctx.fillStyle="#70452e";ctx.beginPath();ctx.ellipse(5,38,18,10,-.3,0,Math.PI*2);ctx.fill();
+  // body
+  ctx.fillStyle="#8a5938";ctx.fillRect(15,18,38,34);
+  ctx.beginPath();ctx.arc(34,22,23,0,Math.PI*2);ctx.fill();
+  // ears
+  ctx.fillStyle="#70452e";ctx.beginPath();ctx.arc(18,5,8,0,Math.PI*2);ctx.arc(50,5,8,0,Math.PI*2);ctx.fill();
+  // face
+  ctx.fillStyle="#d8a477";ctx.beginPath();ctx.ellipse(35,27,17,13,0,0,Math.PI*2);ctx.fill();
+  // eyes
+  ctx.fillStyle="#111";ctx.fillRect(27,19,4,5);ctx.fillRect(42,19,4,5);
+  // nose + teeth
+  ctx.fillRect(34,27,7,5);ctx.fillStyle="#fff";ctx.fillRect(33,34,10,7);
+  // legs
+  ctx.fillStyle="#70452e";ctx.fillRect(19,47,9,13);ctx.fillRect(43,47,9,13);
+  // tiny witch hat, added above the original head
+  ctx.fillStyle="#57327a";ctx.beginPath();ctx.moveTo(13,10);ctx.lineTo(27,-17);ctx.lineTo(39,10);ctx.closePath();ctx.fill();
+  ctx.fillStyle="#332047";ctx.fillRect(8,8,38,5);ctx.fillStyle="#ffb13b";ctx.fillRect(23,7,10,4);
+  ctx.restore();
+}
+
+const costumeNames={normal:"ノーマル蔵",shades:"サングラス蔵",king:"王様蔵",ghost:"幽霊蔵",gold:"金ピカ蔵",santa:"サンタ蔵",deer:"トナカイ蔵",snow:"雪だるま蔵",scarf:"マフラー蔵",present:"プレゼントボックス蔵"};
+function pickCostume(mode){const r=Math.random()*100;return mode==="christmas"?(r<40?"santa":r<65?"deer":r<85?"scarf":r<99?"snow":r<99.5?"gold":"present"):(r<70?"normal":r<85?"shades":r<94?"king":r<99?"ghost":"gold");}
+function drawPresent(){
+ ctx.save();ctx.translate(Math.round(player.x),Math.round(player.y));
+ const r=(c,x,y,w,h)=>{ctx.fillStyle=c;ctx.fillRect(x,y,w,h)};
+ const ink="#42251e",red="#d62d39",dark="#922233",gold="#ffc747",light="#fff0a0",fur="#a66a3e";
+ const step=started&&!dead&&player.onGround?Math.floor(frame/6)%2:0;
+ // pixel tail and feet
+ r(ink,-12,30,20,20);r(ink,-8,26,16,28);r(fur,-8,30,12,20);r("#75452e",-8,36,12,4);r("#75452e",-4,30,4,20);
+ r(ink,14,49,14,11-step*3);r(ink,42,49,14,8+step*3);r(fur,17,51,8,6-step*3);r(fur,45,51,8,3+step*3);
+ // head
+ r(ink,10,1,48,40);r(ink,14,-3,12,12);r(ink,44,-3,12,12);r(fur,14,5,40,34);r("#e6b17c",19,17,30,21);
+ r(ink,23,15,5,7);r(ink,43,15,5,7);r("#fff",24,15,2,2);r("#fff",44,15,2,2);r(ink,33,23,7,5);r("#fff",32,29,9,7);r("#e98478",17,25,6,4);r("#e98478",48,25,6,4);
+ // box body and ribbon
+ r(ink,7,35,54,18);r(red,10,37,48,13);r(dark,10,47,48,3);r(gold,30,37,9,13);r(light,32,37,3,13);r("#fff",10,35,48,3);
+ r(ink,3,33,12,10);r(fur,5,35,8,6);r(ink,53,33,12,10);r(fur,55,35,8,6);
+ // lid hat with gold bow
+ r(ink,5,-10,58,15);r(red,8,-8,52,10);r(gold,29,-8,10,10);r("#fff",8,2,52,3);
+ r(ink,13,-23,19,15);r(ink,37,-23,19,15);r(gold,16,-20,13,10);r(gold,40,-20,13,10);r(light,17,-19,8,3);r(light,41,-19,8,3);r(ink,29,-16,12,10);r(gold,31,-14,8,6);
+ for(const [x,y] of [[15,41],[49,41],[14,-5],[49,-5]]){r(light,x,y-2,2,6);r(light,x-2,y,6,2)}
+ // gold sparkles, deterministic and purely visual
+ for(let i=0;i<5;i++){const t=(frame+i*13)%65,x=8-t*.65,y=8+((i*19+t*.5)%55);ctx.globalAlpha=1-t/75;r(gold,Math.round(x)-3,Math.round(y),7,2);r(light,Math.round(x),Math.round(y)-3,2,8)}
+ ctx.restore();
+}
+function costumeDraw(){if(costume==="present"){drawPresent();return;}if(costume==="normal")return;ctx.save();ctx.translate(player.x,player.y);const rect=(color,x,y,w,h)=>{ctx.fillStyle=color;ctx.fillRect(x,y,w,h)};const circle=(color,x,y,r)=>{ctx.fillStyle=color;ctx.beginPath();ctx.arc(x,y,r,0,Math.PI*2);ctx.fill()};
+if(costume==="shades"){rect("#171d28",23,17,13,9);rect("#171d28",39,17,13,9);rect("#171d28",35,19,5,3);rect("#a8d7ed",25,18,7,2)}
+if(costume==="king"){rect("#e6ad26",15,-6,39,14);for(let i=0;i<3;i++)rect("#ffdb58",15+i*15,-15,9,12);rect("#d7354d",31,-4,7,7)}
+if(costume==="ghost"){ctx.globalAlpha=.83;ctx.fillStyle="#f6f3ff";ctx.beginPath();ctx.moveTo(10,49);ctx.lineTo(10,15);ctx.quadraticCurveTo(34,-20,57,15);ctx.lineTo(57,50);ctx.lineTo(45,44);ctx.lineTo(34,51);ctx.lineTo(22,44);ctx.closePath();ctx.fill();ctx.globalAlpha=1;rect("#222",25,19,5,7);rect("#222",42,19,5,7);rect("#fff",33,34,10,7)}
+if(costume==="gold"){ctx.globalCompositeOperation="source-atop";ctx.globalAlpha=.32;rect("#ffd23c",10,0,48,58);ctx.globalAlpha=1;ctx.globalCompositeOperation="source-over";for(let i=0;i<4;i++){let x=(i*19+frame)%72-8,y=(i*23+frame*.4)%70-10;rect("#fff4a0",x-4,y,9,2);rect("#fff4a0",x,y-4,2,9)}}
+if(costume==="santa"){ctx.fillStyle="#d52b40";ctx.beginPath();ctx.moveTo(12,8);ctx.lineTo(25,-19);ctx.lineTo(53,8);ctx.fill();rect("#fff",10,5,45,7);circle("#fff",25,-18,6);rect("#d52b40",17,42,34,9);rect("#fff",17,49,34,4)}
+if(costume==="deer"){for(const x of [18,49]){rect("#70452e",x-2,-16,5,20);rect("#70452e",x-9,-12,10,4);rect("#70452e",x+2,-20,8,4)}circle("#e83342",37,29,5)}
+if(costume==="scarf"){rect("#c62f45",15,40,39,8);rect("#c62f45",15,46,10,14);rect("#fff",17,54,6,3)}
+if(costume==="snow"){rect("#252c38",17,-10,35,15);rect("#252c38",10,3,49,5);rect("#d52b40",17,0,35,4);rect("#f4faff",16,42,36,10);circle("#253448",34,47,3)}ctx.restore();}
+function drawChristmas(){ctx.clearRect(0,0,W,H);const g=ctx.createLinearGradient(0,0,0,H);g.addColorStop(0,"#142c50");g.addColorStop(1,"#a5d7e8");ctx.fillStyle=g;ctx.fillRect(0,0,W,H);ctx.fillStyle="#dceef5";ctx.beginPath();ctx.arc(780,100,48,0,7);ctx.fill();for(let x=-((frame*speed*.25)%180)-180;x<W;x+=180){ctx.fillStyle="#356b78";ctx.fillRect(x+80,300,15,140);for(let j=0;j<3;j++){let y=200+j*55;ctx.fillStyle="#236052";ctx.beginPath();ctx.moveTo(x+87,y);ctx.lineTo(x+25-j*8,y+95);ctx.lineTo(x+149+j*8,y+95);ctx.fill();ctx.fillStyle="#e4f5ff";ctx.fillRect(x+48-j*8,y+72,78+j*16,7);for(let k=0;k<4;k++){ctx.fillStyle=["#ffce58","#e64d61","#a7f5ed"][k%3];ctx.fillRect(x+54+k*20,y+77,5,5)}}}ctx.fillStyle="#e8f7ff";ctx.fillRect(0,ground,W,H-ground);ctx.fillStyle="#9dc8df";ctx.fillRect(0,ground+12,W,5);for(const pit of pits){ctx.fillStyle="#142a48";ctx.fillRect(pit.x,ground,pit.w,H-ground);ctx.fillStyle="#71c7e9";ctx.fillRect(pit.x,ground,5,30);ctx.fillRect(pit.x+pit.w-5,ground,5,30)}for(const o of obstacles){const n=o.kind==="tower"?4:1;for(let i=0;i<n;i++){let h=o.h/n,y=o.y+i*h;ctx.fillStyle=i%2?"#287e69":"#c53c50";ctx.fillRect(o.x,y,o.w,h-1);ctx.fillStyle="#ffd66c";ctx.fillRect(o.x+o.w*.43,y,o.w*.14,h);ctx.fillRect(o.x,y+h*.25,o.w,5)}}for(const e of enemies){ctx.fillStyle="#fff";ctx.beginPath();ctx.arc(e.x+24,e.y+28,15,0,7);ctx.arc(e.x+24,e.y+11,11,0,7);ctx.fill();ctx.fillStyle="#23334b";ctx.fillRect(e.x+17,e.y+8,3,4);ctx.fillRect(e.x+28,e.y+8,3,4);ctx.fillStyle="#ef8b35";ctx.fillRect(e.x+24,e.y+14,10,3);ctx.fillStyle="#c53c50";ctx.fillRect(e.x+12,e.y+20,24,4)}for(const it of items){ctx.save();ctx.translate(it.x,it.y);ctx.rotate(it.spin);ctx.fillStyle="#ffdb65";ctx.fillRect(-9,-9,18,18);ctx.fillStyle="#fff";ctx.fillRect(-3,-9,6,18);ctx.restore()}if(costume!=="present")drawBeaverNormal(player.x,player.y);for(const p of particles){ctx.fillStyle="#fff";ctx.fillRect(p.x,p.y,5,5)}for(let i=0;i<75;i++){ctx.fillStyle="#ffffffbb";ctx.fillRect(((i*137-frame*.6)%W+W)%W,(i*71+frame*(.5+i%3*.3))%ground,2+i%3,2+i%3)}}
+function draw(){ if(gameMode==="normal") drawNormal(); else if(gameMode==="christmas")drawChristmas();else drawHalloween(); costumeDraw(); }
+
+function loop(){update();draw();requestAnimationFrame(loop)}
+reset();loop();
+</script>
+</body>
+</html>
